@@ -1,6 +1,8 @@
 # Raven-1 vs Jev: Agent Trajectory Evaluation
 
-A synthetic benchmark for evaluating trajectory judges such as raven-1 and Jev on customer-support agent trajectories.
+A synthetic benchmark for comparing two different kinds of models on agent trajectory evaluation: [raven-1](https://docs.langchain.com/langsmith/online-evaluations-trajectory-model), LangChain's trajectory model built specifically to evaluate agent trajectories, and [Jev](https://docs.typesafe.ai/models), TypeSafe's general System One decision model, which is not specific to trajectory evaluation and is applied to it here.
+
+This dataset and repository were created with the help of [Muse](https://muse.ai).
 
 ## The task
 
