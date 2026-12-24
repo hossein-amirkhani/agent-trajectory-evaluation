@@ -1,0 +1,36 @@
+# Raven-1 vs Jev: Agent Trajectory Evaluation
+
+A synthetic benchmark for evaluating trajectory judges such as raven-1 and Jev on customer-support agent trajectories.
+
+## The task
+
+Given one full trajectory, a judge must answer two things:
+
+1. Did the agent succeed or fail? (binary label)
+2. If it failed, where did the failure start? (first failure event and field)
+
+## The data
+
+`customer_agent_trajectories_1000.json` contains 1,000 simulated cases. Each case is a complete trajectory of a customer-support agent system: the user request, the harness assembling context, each LLM turn (reasoning plus its tool call or response), harness tool execution, tool results, and the final answer. Ground truth gives the outcome, the expected resolution, and for failures the stage, first failure event, and exact field.
+
+| Dimension | Distribution |
+|---|---|
+| Outcome | 500 success / 500 failure |
+| Language | English 334, Spanish 333, Arabic 333 |
+| Turn type | 400 single-turn / 600 multi-turn |
+| Domain | 10 domains, 100 cases each, 50/50 outcome in each |
+| Failure stage | 12 stages, 36-47 cases each |
+
+Failure stages cover the whole pipeline: context retrieval, context assembly, intent and language understanding, policy check, tool selection, tool arguments, tool-result handling, state tracking, confirmation, response generation, and escalation.
+
+## How it was generated
+
+Everything was generated from scratch with a seeded program (`generate_dataset.py`): fictional companies, customers, references, and amounts. No existing dataset was used, so judge models cannot have memorized these cases. Cases are built from balanced strata (domain, language, turn type, outcome), with intents restricted to objects they can plausibly act on. Failures are injected at one exact event and then propagated, so later tool calls, results, and the final answer reflect the first failure instead of silently recovering.
+
+## Quality checks
+
+All 1,000 cases were audited programmatically as a trajectory evaluator would: event-sequence grammar, actor attribution (the model emits tool calls, the harness only executes them), tool availability, consistency of amounts, dates, references, and customer state across world, context, tool calls, and final answer, confirmation numbers only when a tool issued them, follow-up corrections actually applied in successful cases, and every failure label pointing at the real first failure event and field. Issues found in earlier drafts were fixed in the generator and the data regenerated.
+
+## Limitations
+
+These are templated simulations with a fixed event grammar and explicit amounts and dates. They test judge mechanics and failure localization, not the messiness of real trajectories. Channels include email (threaded exchange) and voice transcript (transcribed call) alongside chat and in-app.
