@@ -36,3 +36,7 @@ All 1,000 cases were audited programmatically as a trajectory evaluator would: e
 ## Limitations
 
 These are templated simulations with a fixed event grammar and explicit amounts and dates. They test judge mechanics and failure localization, not the messiness of real trajectories. Channels include email (threaded exchange) and voice transcript (transcribed call) alongside chat and in-app.
+
+## Results
+
+Five judge models (Jev 1.13, 1.14, 1.16, raven-1, Muse Ember 1.1 at max reasoning) were run on all 1,000 cases on December 24, 2026. See [RESULTS.md](RESULTS.md) for the setup, results, and conclusion, and `run_jev.py` for the runner.
