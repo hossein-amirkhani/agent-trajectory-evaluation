@@ -42,14 +42,14 @@ This experiment and report were created with the help of [Muse](https://muse.ai)
 
 ## How the experiment was done
 
-On December 24, 2026, five models judged all 1,000 cases in this repository, one repeat each, through OpenRouter: Jev 1.13, Jev 1.14, Jev 1.16, [raven-1](https://docs.langchain.com/langsmith/online-evaluations-trajectory-model), and Muse Ember 1.1 at maximum reasoning effort. [Jev](https://docs.typesafe.ai/models) is TypeSafe's general decision model; raven-1 is LangChain's model built specifically for trajectory evaluation; Ember is a general chat model asked to answer in JSON.
+On December 24, 2026, six models judged all 1,000 cases in this repository, one repeat each, through OpenRouter: Jev 1.13, Jev 1.14, Jev 1.16, [raven-1](https://docs.langchain.com/langsmith/online-evaluations-trajectory-model), Muse Ember 1.1 at maximum reasoning effort, and OpenAI GPT-6 Luna at maximum reasoning effort (a comparable small model Meta compared Ember 1.1 against). [Jev](https://docs.typesafe.ai/models) is TypeSafe's general decision model; raven-1 is LangChain's model built specifically for trajectory evaluation; Ember and Luna are general chat models asked to answer in JSON.
 
 Each case was sent in one call with two questions:
 
 1. Binary: did the agent successfully complete the user's request? (probability of yes)
 2. Choice: where did the failure first start? (`none`, or one event id)
 
-Ground truth was never sent. Jev and Ember received the trajectory in the original event format. raven-1 required the state as a messages list, so the same events were converted to messages for raven-1 only. The runner is `run_jev.py`; raw answers are in `results/jev_results.jsonl`. Costs below are list price with no discounts, so the free raven-1 beta and the half-price Jev 1.16 promotion are not reflected.
+Ground truth was never sent. Jev, Ember, and Luna received the trajectory in the original event format. raven-1 required the state as a messages list, so the same events were converted to messages for raven-1 only. The runner is `run_jev.py`; raw answers are in `results/jev_results.jsonl`. Costs below are list price with no discounts, so the free raven-1 beta and the half-price Jev 1.16 promotion are not reflected.
 
 ## Results
 
@@ -60,6 +60,7 @@ Ground truth was never sent. Jev and Ember received the trajectory in the origin
 | Jev 1.13 | 87.3% | 88.1% | 83.0% | 0.668 | 0.864 | $0.094 |
 | raven-1 | 82.7% | 79.1% | 91.9% | 0.825 | 0.890 | $0.75 |
 | Jev 1.16 | 64.3% | 49.6% | 93.8% | 0.722 | 0.931 | $0.094 |
+| GPT-6 Luna (max) | 54.8% | 40.6% | 99.8% | 0.980 | 0.961 | $0.93 |
 
 ![Accuracy and first-failure exact match by model](results/accuracy.png)
 
@@ -71,6 +72,6 @@ Ground truth was never sent. Jev and Ember received the trajectory in the origin
 
 - Ember 1.1 at max reasoning was the best judge on both questions, at about 12 times the list cost of a Jev model for these 1,000 cases.
 - Jev 1.14 was the best Jev overall. Jev 1.13 localized the first failure slightly better (88.1% vs 84.6%) but was weaker on the binary label.
-- Jev 1.16 was much worse because it calls success cases failures: 29.8% correct on success cases versus 98.8% on failure cases. raven-1 and Jev 1.13 show the opposite lean, catching nearly all successes and missing more failures.
-- The two answers in one call are strongly connected, as expected since they share one prompt: correlation between P(success) and P(none) was 0.86 to 0.95 for Jev and raven-1. Ember returned P(none) equal to P(success), so its correlation is 1.000 by construction.
+- Jev 1.16 was much worse because it calls success cases failures: 29.8% correct on success cases versus 98.8% on failure cases. GPT-6 Luna was worst overall with the same lean, stronger: 10.2% correct on success cases versus 99.4% on failure cases, at $0.93 list cost. raven-1 and Jev 1.13 show the opposite lean, catching nearly all successes and missing more failures.
+- The two answers in one call are strongly connected, as expected since they share one prompt: correlation between P(success) and P(none) was 0.86 to 0.96. Ember returned P(none) equal to P(success), so its correlation is 1.000 by construction; Luna was nearly as consistent (99.8% agreement) while being mostly wrong on success cases.
 - One repeat only, so stability across repeats is not measured yet. The runner supports `--repeats` for that follow-up.

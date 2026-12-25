@@ -31,7 +31,15 @@ OUT = HERE / "results" / "jev_results.jsonl"
 ENDPOINT = "https://openrouter.ai/api/alpha/decisions"
 RAVEN_ENDPOINT = "https://openrouter.ai/api/v1/decisions"
 CHAT_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
-MODELS = ["typesafe/jev-1.13", "typesafe/jev-1.14", "typesafe/jev-1.16", "langchain/raven-1:free", "meta/muse-ember-1.1"]
+MODELS = ["typesafe/jev-1.13", "typesafe/jev-1.14", "typesafe/jev-1.16", "langchain/raven-1:free", "meta/muse-ember-1.1",
+          "openai/gpt-6-luna", "anthropic/claude-haiku-5.5"]
+# Chat models are asked the same two questions in one prompt and answer in JSON.
+# Reasoning effort is the highest each model accepts via OpenRouter (verified by smoke test).
+CHAT_MODELS = {
+    "meta/muse-ember-1.1": {"reasoning_effort": "max", "price_in": 0.07, "price_out": 0.35},
+    "openai/gpt-6-luna": {"reasoning_effort": "max", "price_in": 0.10, "price_out": 0.50},
+    "anthropic/claude-haiku-5.5": {"reasoning_effort": "max", "price_in": 0.10, "price_out": 0.50},
+}
 
 YES = ("The agent understood the request, used the correct tool with correct "
        "arguments, the tool result confirms the action, and the final answer "
@@ -90,10 +98,10 @@ def chat_payload(case, model):
         '"p_none": <probability 0-1 that no failure occurred>}\n\n'
         + json.dumps(state))
     return {"model": model, "messages": [{"role": "user", "content": prompt}],
-            "reasoning": {"effort": "max"}, "temperature": 0}
+            "reasoning": {"effort": CHAT_MODELS[model]["reasoning_effort"]}, "temperature": 0}
 
 
-def normalize_chat(resp):
+def normalize_chat(resp, model=None):
     content = resp["choices"][0]["message"]["content"]
     start, end = content.find("{"), content.rfind("}")
     ans = json.loads(content[start:end + 1])
@@ -101,11 +109,12 @@ def normalize_chat(resp):
                 "success": {"noul": float(ans["p_success"])},
                 "first_failure": {"choice": ans["first_failure"],
                                   "probabilities": {"none": float(ans["p_none"])}}},
-            "usage": resp.get("usage", {}), "raw_model": resp.get("model")}
+            "usage": resp.get("usage", {}), "raw_model": resp.get("model"),
+            "reasoning_effort": CHAT_MODELS[model]["reasoning_effort"] if model in CHAT_MODELS else None}
 
 
 def call(case, model, key, retries=3):
-    is_chat = "muse-ember" in model
+    is_chat = model in CHAT_MODELS
     body = json.dumps(chat_payload(case, model) if is_chat else payload(case, model)).encode()
     for attempt in range(retries):
         headers = {"Content-Type": "application/json"}
@@ -117,7 +126,7 @@ def call(case, model, key, retries=3):
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 resp = json.load(r)
-                return normalize_chat(resp) if is_chat else resp
+                return normalize_chat(resp, model) if is_chat else resp
         except urllib.error.HTTPError as e:
             if e.code in (401, 402, 403):  # bad key / no credits: stop, do not retry
                 raise SystemExit(f"HTTP {e.code} on {case['case_id']}: check the API key and credits. Nothing more sent.")
@@ -156,9 +165,10 @@ def score(cases):
         def list_cost(r):
             u = r.get("usage", {})
             tokens = u.get("prompt_tokens") or u.get("input_tokens") or 0
-            if "muse-ember" in model:
+            if model in CHAT_MODELS:
                 out_tokens = u.get("completion_tokens") or u.get("output_tokens") or 0
-                return tokens * 0.07 / 1_000_000 + out_tokens * 0.35 / 1_000_000
+                cfg = CHAT_MODELS[model]
+                return tokens * cfg["price_in"] / 1_000_000 + out_tokens * cfg["price_out"] / 1_000_000
             if "raven" in model:
                 # List price: $0.00075/request + $0.0025/M input tokens (free beta ignored)
                 return 0.00075 + tokens * 0.0025 / 1_000_000
