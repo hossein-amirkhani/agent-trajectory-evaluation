@@ -42,14 +42,16 @@ This experiment and report were created with the help of [Muse](https://muse.ai)
 
 ## How the experiment was done
 
-On December 24, 2026, six models judged all 1,000 cases in this repository, one repeat each, through OpenRouter: Jev 1.13, Jev 1.14, Jev 1.16, [raven-1](https://docs.langchain.com/langsmith/online-evaluations-trajectory-model), Muse Ember 1.1 at maximum reasoning effort, and OpenAI GPT-6 Luna at maximum reasoning effort (a comparable small model Meta compared Ember 1.1 against). [Jev](https://docs.typesafe.ai/models) is TypeSafe's general decision model; raven-1 is LangChain's model built specifically for trajectory evaluation; Ember and Luna are general chat models asked to answer in JSON.
+On December 24-25, 2026, eight models judged all 1,000 cases in this repository, one repeat each, through OpenRouter: Jev 1.13, Jev 1.14, Jev 1.16, [raven-1](https://docs.langchain.com/langsmith/online-evaluations-trajectory-model), Muse Ember 1.1, OpenAI GPT-6 Luna, Qwen4-35B-A3B, and DeepSeek V4.1 Flash 1214, the chat models at maximum reasoning effort. [Jev](https://docs.typesafe.ai/models) is TypeSafe's general decision model; raven-1 is LangChain's model built specifically for trajectory evaluation; the rest are general chat models asked to answer in JSON.
+
+These models are not like-for-like: raven-1 is a trajectory-specific judge (LangChain's fine-tuned Qwen), Jev is a general typed decision model with trained probabilities and undisclosed size, and Ember and Luna are closed general chat models with undisclosed sizes, while Qwen4-35B-A3B is open-weight with 35B total and 3B active parameters per token and DeepSeek V4.1 Flash 1214 is open-weight with about 763B stored and about 16B active during decoding, so stored size, active size, specialization, and reasoning effort all differ across rows. Muse Glimmer 1.5 (30B dense open-weight) is not included yet; only a one-case smoke test was run.
 
 Each case was sent in one call with two questions:
 
 1. Binary: did the agent successfully complete the user's request? (probability of yes)
 2. Choice: where did the failure first start? (`none`, or one event id)
 
-Ground truth was never sent. Jev, Ember, and Luna received the trajectory in the original event format. raven-1 required the state as a messages list, so the same events were converted to messages for raven-1 only. The runner is `run_evaluation.py`; raw answers are in `results/evaluation_results.jsonl`. Costs below are hosted serving cost on OpenRouter at list price with no discounts, so the free raven-1 beta and the half-price Jev 1.16 promotion are not reflected. This is the cost of serving the model, not a price for the model itself.
+Ground truth was never sent. Speed (seconds per case) was not recorded in these runs, so it is not reported; the runner now records per-call elapsed time for future runs. Jev and the chat models received the trajectory in the original event format. raven-1 required the state as a messages list, so the same events were converted to messages for raven-1 only. The runner is `run_evaluation.py`; raw answers are in `results/evaluation_results.jsonl`. Costs below are hosted serving cost on OpenRouter at list price with no discounts, so the free raven-1 beta and the half-price Jev 1.16 promotion are not reflected. This is the cost of serving the model, not a price for the model itself.
 
 ## Results
 
@@ -59,7 +61,9 @@ Ground truth was never sent. Jev, Ember, and Luna received the trajectory in the
 | Jev 1.14 | 90.1% | 84.6% | 91.6% | 0.833 | $0.094 |
 | Jev 1.13 | 87.3% | 88.1% | 83.0% | 0.668 | $0.094 |
 | raven-1 | 82.7% | 79.1% | 91.9% | 0.825 | $0.75 |
+| Qwen4-35B-A3B (max) | 81.8% | 71.6% | 99.6% | 0.991 | $0.39 |
 | Jev 1.16 | 64.3% | 49.6% | 93.8% | 0.722 | $0.094 |
+| DeepSeek V4.1 Flash 1214 (max) | 57.4% | 44.8% | 100.0% | 1.000 | $1.59 |
 | GPT-6 Luna (max) | 54.8% | 40.6% | 99.8% | 0.980 | $0.93 |
 
 ![Accuracy and first-failure exact match by model](results/accuracy.png)
@@ -73,4 +77,5 @@ Ground truth was never sent. Jev, Ember, and Luna received the trajectory in the
 - Ember 1.1 at max reasoning was the best judge on both questions, at about 12 times the hosted serving cost of a Jev model for these 1,000 cases.
 - Jev 1.14 was the best Jev overall. Jev 1.13 localized the first failure slightly better (88.1% vs 84.6%) but was weaker on the binary label.
 - Jev 1.16 was much worse because it calls success cases failures: 29.8% correct on success cases versus 98.8% on failure cases. GPT-6 Luna was worst overall with the same lean, stronger: 10.2% correct on success cases versus 99.4% on failure cases, at $0.93 hosted serving cost. raven-1 and Jev 1.13 show the opposite lean, catching nearly all successes and missing more failures.
+- Of the open models, Qwen4-35B-A3B was close to raven-1 on the binary label (81.8% vs 82.7%) at about half its hosted serving cost, but weaker at localizing the first failure (71.6% vs 79.1%) and leaning toward calling cases failures (64.2% of success cases correct). DeepSeek V4.1 Flash 1214 leaned that way much harder (15.0% of success cases correct) and was the most expensive to serve here, $1.59 per 1,000 cases.
 - One repeat only, so stability across repeats is not measured yet. The runner supports `--repeats` for that follow-up.

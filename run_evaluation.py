@@ -32,13 +32,20 @@ ENDPOINT = "https://openrouter.ai/api/alpha/decisions"
 RAVEN_ENDPOINT = "https://openrouter.ai/api/v1/decisions"
 CHAT_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 MODELS = ["typesafe/jev-1.13", "typesafe/jev-1.14", "typesafe/jev-1.16", "langchain/raven-1:free", "meta/muse-ember-1.1",
-          "openai/gpt-6-luna", "anthropic/claude-haiku-5.5"]
+          "openai/gpt-6-luna", "meta/muse-glimmer-1.5", "qwen/qwen4-35b-a3b",
+          "deepseek/deepseek-v4.1-flash-1214"]
 # Chat models are asked the same two questions in one prompt and answer in JSON.
 # Reasoning effort is the highest each model accepts via OpenRouter (verified by smoke test).
 CHAT_MODELS = {
     "meta/muse-ember-1.1": {"reasoning_effort": "max", "price_in": 0.07, "price_out": 0.35},
     "openai/gpt-6-luna": {"reasoning_effort": "max", "price_in": 0.10, "price_out": 0.50},
-    "anthropic/claude-haiku-5.5": {"reasoning_effort": "max", "price_in": 0.10, "price_out": 0.50},
+    # Open models, added Dec 25, 2026. Prices are undiscounted hosted serving
+    # list prices on OpenRouter ($/1M tokens, checked Dec 25, 2026), not model prices:
+    # Glimmer 1.5 standard host price, Qwen4 Alibaba host price, DeepSeek own
+    # off-peak host price. Cheaper routed providers may charge less in practice.
+    "meta/muse-glimmer-1.5": {"reasoning_effort": "max", "price_in": 0.30, "price_out": 1.20},
+    "qwen/qwen4-35b-a3b": {"reasoning_effort": "max", "price_in": 0.06, "price_out": 0.36},
+    "deepseek/deepseek-v4.1-flash-1214": {"reasoning_effort": "max", "price_in": 0.15, "price_out": 0.60},
 }
 
 YES = ("The agent understood the request, used the correct tool with correct "
@@ -109,11 +116,11 @@ def normalize_chat(resp, model=None):
                 "success": {"noul": float(ans["p_success"])},
                 "first_failure": {"choice": ans["first_failure"],
                                   "probabilities": {"none": float(ans["p_none"])}}},
-            "usage": resp.get("usage", {}), "raw_model": resp.get("model"),
+            "usage": resp.get("usage", {}), "raw_model": resp.get("model"), "provider": resp.get("provider"),
             "reasoning_effort": CHAT_MODELS[model]["reasoning_effort"] if model in CHAT_MODELS else None}
 
 
-def call(case, model, key, retries=3):
+def call(case, model, key, retries=5):
     is_chat = model in CHAT_MODELS
     body = json.dumps(chat_payload(case, model) if is_chat else payload(case, model)).encode()
     for attempt in range(retries):
@@ -124,16 +131,20 @@ def call(case, model, key, retries=3):
         if not key and add_surrogate_to_request:
             add_surrogate_to_request(req, "custom.openrouter", allowed_hosts=["openrouter.ai"])
         try:
-            with urllib.request.urlopen(req, timeout=120) as r:
+            t0 = time.perf_counter()
+            with urllib.request.urlopen(req, timeout=300) as r:
                 resp = json.load(r)
-                return normalize_chat(resp, model) if is_chat else resp
+            out = normalize_chat(resp, model) if is_chat else resp
+            out["elapsed_s"] = round(time.perf_counter() - t0, 3)  # per-call wall time
+            return out
         except urllib.error.HTTPError as e:
             if e.code in (401, 402, 403):  # bad key / no credits: stop, do not retry
                 raise SystemExit(f"HTTP {e.code} on {case['case_id']}: check the API key and credits. Nothing more sent.")
             if attempt == retries - 1:
                 raise
-            time.sleep(2 ** attempt)
-        except urllib.error.URLError:
+            time.sleep(5 * 2 ** attempt if e.code == 429 else 2 ** attempt)
+        except (urllib.error.URLError, ValueError, KeyError, IndexError, TypeError):
+            # network error or unparseable chat JSON: retry
             if attempt == retries - 1:
                 raise
             time.sleep(2 ** attempt)
@@ -177,7 +188,12 @@ def score(cases):
             c = u.get("cost", 0)
             return c * 2 if "jev-1.16" in model else c
         cost = sum(list_cost(r) for r in mrows)
-        print(f"\n{model}: {len(mrows)} rows, total cost at list price (no discount) ${cost:.4f}")
+        print(f"\n{model}: {len(mrows)} rows, hosted serving cost on OpenRouter at list price (no discount) ${cost:.4f}")
+        lat = [r["elapsed_s"] for r in mrows if isinstance(r.get("elapsed_s"), (int, float))]
+        if lat:
+            print(f"  speed: mean {statistics.mean(lat):.2f} s/case, median {statistics.median(lat):.2f} s/case (per-call wall time, n={len(lat)})")
+        else:
+            print("  speed: not recorded for this run")
         repeats = sorted({r.get("repeat", 1) for r in mrows})
         for rep in repeats:
             rrows = [r for r in mrows if r.get("repeat", 1) == rep]
@@ -208,13 +224,6 @@ def score(cases):
             kappa = (agree / n - pe) / (1 - pe) if pe < 1 else 1.0
             print(f"    binary vs choice(none/any): agree {agree}/{n} = {agree/n:.1%}, Cohen kappa {kappa:.3f}")
             print(f"      both success {both_s}, both failure {both_f}, binary-only success {bin_only}, choice-only success {choice_only}")
-            if len(xs) > 2:
-                mx, my = statistics.mean(xs), statistics.mean(ys)
-                cov = sum((a - mx) * (b - my) for a, b in zip(xs, ys))
-                denom = (sum((a - mx) ** 2 for a in xs) * sum((b - my) ** 2 for b in ys)) ** 0.5
-                r = cov / denom if denom else 0.0
-                mad = statistics.mean(abs(a - b) for a, b in zip(xs, ys))
-                print(f"      corr(P(success), P(none)) = {r:.3f}, mean |P(success) - P(none)| = {mad:.3f}")
             for key in sorted(groups):
                 a, b = groups[key]; print(f"    {key:12s} {a}/{b} = {a/b:.1%}")
         if len(repeats) > 1:
