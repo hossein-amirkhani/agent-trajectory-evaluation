@@ -5,13 +5,13 @@ Two questions per case, in one call:
   success       (noul)   Did the agent successfully complete the request?
   first_failure (choice) none, or the event where the failure first started.
 
-Ground truth is never sent. Results append to results/jev_results.jsonl,
+Ground truth is never sent. Results append to results/evaluation_results.jsonl,
 so an interrupted run resumes where it stopped.
 
 Usage:
-  python3 run_jev.py --dry-run          # validate payloads, no key, no cost
-  OPENROUTER_API_KEY=... python3 run_jev.py --models typesafe/jev-1.13 typesafe/jev-1.14 typesafe/jev-1.16 --repeats 3
-  python3 run_jev.py --score            # accuracy + stability across repeats
+  python3 run_evaluation.py --dry-run          # validate payloads, no key, no cost
+  OPENROUTER_API_KEY=... python3 run_evaluation.py --models typesafe/jev-1.13 typesafe/jev-1.14 typesafe/jev-1.16 --repeats 3
+  python3 run_evaluation.py --score            # accuracy + stability across repeats
 """
 import argparse, json, os, statistics, sys, time, urllib.request, urllib.error
 try:  # Muse secure connector, when available; otherwise use the env key
@@ -27,7 +27,7 @@ HERE = Path(__file__).parent
 DATA = HERE / "data" / "customer_agent_trajectories_1000.json"
 if not DATA.exists():  # repository layout: dataset in the root
     DATA = HERE / "customer_agent_trajectories_1000.json"
-OUT = HERE / "results" / "jev_results.jsonl"
+OUT = HERE / "results" / "evaluation_results.jsonl"
 ENDPOINT = "https://openrouter.ai/api/alpha/decisions"
 RAVEN_ENDPOINT = "https://openrouter.ai/api/v1/decisions"
 CHAT_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"

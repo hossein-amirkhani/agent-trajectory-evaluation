@@ -1,4 +1,4 @@
-# Raven-1 vs Jev: Agent Trajectory Evaluation
+# Agent Trajectory Evaluation
 
 A synthetic benchmark for comparing two different kinds of models on agent trajectory evaluation: [raven-1](https://docs.langchain.com/langsmith/online-evaluations-trajectory-model), LangChain's trajectory model built specifically to evaluate agent trajectories, and [Jev](https://docs.typesafe.ai/models), TypeSafe's general System One decision model, which is not specific to trajectory evaluation and is applied to it here.
 
@@ -49,7 +49,7 @@ Each case was sent in one call with two questions:
 1. Binary: did the agent successfully complete the user's request? (probability of yes)
 2. Choice: where did the failure first start? (`none`, or one event id)
 
-Ground truth was never sent. Jev, Ember, and Luna received the trajectory in the original event format. raven-1 required the state as a messages list, so the same events were converted to messages for raven-1 only. The runner is `run_jev.py`; raw answers are in `results/jev_results.jsonl`. Costs below are list price with no discounts, so the free raven-1 beta and the half-price Jev 1.16 promotion are not reflected.
+Ground truth was never sent. Jev, Ember, and Luna received the trajectory in the original event format. raven-1 required the state as a messages list, so the same events were converted to messages for raven-1 only. The runner is `run_evaluation.py`; raw answers are in `results/evaluation_results.jsonl`. Costs below are list price with no discounts, so the free raven-1 beta and the half-price Jev 1.16 promotion are not reflected.
 
 ## Results
 
