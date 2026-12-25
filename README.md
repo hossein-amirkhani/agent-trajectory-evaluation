@@ -1,6 +1,6 @@
 # Agent Trajectory Evaluation
 
-A synthetic benchmark for comparing two different kinds of models on agent trajectory evaluation: [raven-1](https://docs.langchain.com/langsmith/online-evaluations-trajectory-model), LangChain's trajectory model built specifically to evaluate agent trajectories, and [Jev](https://docs.typesafe.ai/models), TypeSafe's general System One decision model, which is not specific to trajectory evaluation and is applied to it here.
+A synthetic benchmark for agent trajectory evaluation: can a model judge whether an agent succeeded, and where a failure first started? Models compared include [raven-1](https://docs.langchain.com/langsmith/online-evaluations-trajectory-model), LangChain's trajectory model built specifically to evaluate agent trajectories; [Jev](https://docs.typesafe.ai/models), TypeSafe's general System One decision model, which is not specific to trajectory evaluation and is applied to it here; and general chat models asked to answer in JSON.
 
 This dataset and repository were created with the help of [Muse](https://muse.ai).
 
