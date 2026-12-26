@@ -51,7 +51,7 @@ Each case was sent in one call with two questions:
 1. Binary: did the agent successfully complete the user's request? (probability of yes)
 2. Choice: where did the failure first start? (`none`, or one event id)
 
-Ground truth was never sent. Speed (seconds per case) was not recorded in these runs, so it is not reported; the runner now records per-call elapsed time for future runs. Jev and the chat models received the trajectory in the original event format. raven-1 required the state as a messages list, so the same events were converted to messages for raven-1 only. The runner is `run_evaluation.py`; raw answers are in `results/evaluation_results.jsonl`. Costs below are hosted serving cost on OpenRouter at list price with no discounts, so the free raven-1 beta and the half-price Jev 1.16 promotion are not reflected. This is the cost of serving the model, not a price for the model itself.
+Ground truth was never sent. We first tried the same prompt for Ember, Luna, and DeepSeek and observed that accuracy was low for Luna and DeepSeek because they called almost every case a failure, so we decided to make the failure wording more strict for these two and reran them with a stricter version that requires clear, concrete evidence before calling a case a failure (`--strict-prompt` in the runner). Both the standard and strict results for Luna and DeepSeek are shown below as separate rows and points, so readers can see the difference. Speed was not recorded for the standard runs; for the strict runs it was recorded (DeepSeek mean 11.24 s/case, median 7.02; Luna mean 14.63 s/case, median 7.60, per-call wall time). Jev and the chat models received the trajectory in the original event format. raven-1 required the state as a messages list, so the same events were converted to messages for raven-1 only. The runner is `run_evaluation.py`; raw answers are in `results/evaluation_results.jsonl`. Costs below are hosted serving cost on OpenRouter at list price with no discounts, so the free raven-1 beta and the half-price Jev 1.16 promotion are not reflected. This is the cost of serving the model, not a price for the model itself.
 
 ## Results
 
@@ -62,9 +62,11 @@ Ground truth was never sent. Speed (seconds per case) was not recorded in these 
 | Jev 1.13 | 87.3% | 88.1% | 83.0% | 0.668 | $0.094 |
 | raven-1 | 82.7% | 79.1% | 91.9% | 0.825 | $0.75 |
 | Qwen4-35B-A3B (max) | 81.8% | 71.6% | 99.6% | 0.991 | $0.39 |
+| DeepSeek V4.1 Flash 1214 (max, strict prompt) | 80.5% | 71.6% | 100.0% | 1.000 | $1.64 |
 | Jev 1.16 | 64.3% | 49.6% | 93.8% | 0.722 | $0.094 |
-| DeepSeek V4.1 Flash 1214 (max) | 57.4% | 44.8% | 100.0% | 1.000 | $1.59 |
-| GPT-6 Luna (max) | 54.8% | 40.6% | 99.8% | 0.980 | $0.93 |
+| GPT-6 Luna (max, strict prompt) | 59.8% | 47.5% | 99.9% | 0.995 | $1.12 |
+| DeepSeek V4.1 Flash 1214 (max, standard prompt) | 57.4% | 44.8% | 100.0% | 1.000 | $1.59 |
+| GPT-6 Luna (max, standard prompt) | 54.8% | 40.6% | 99.8% | 0.980 | $0.93 |
 
 ![Accuracy and first-failure exact match by model](results/accuracy.png)
 
@@ -76,7 +78,7 @@ Ground truth was never sent. Speed (seconds per case) was not recorded in these 
 
 - Ember 1.1 at max reasoning was the best judge on both questions, at about 12 times the hosted serving cost of a Jev model for these 1,000 cases.
 - Jev 1.14 was the best Jev overall. Jev 1.13 localized the first failure slightly better (88.1% vs 84.6%) but was weaker on the binary label.
-- Jev 1.16 was much worse because it calls success cases failures: 29.8% correct on success cases versus 98.8% on failure cases. GPT-6 Luna was worst overall with the same lean, stronger: 10.2% correct on success cases versus 99.4% on failure cases, at $0.93 hosted serving cost. raven-1 and Jev 1.13 show the opposite lean, catching nearly all successes and missing more failures.
-- Of the open models, Qwen4-35B-A3B was close to raven-1 on the binary label (81.8% vs 82.7%) at about half its hosted serving cost, but weaker at localizing the first failure (71.6% vs 79.1%) and leaning toward calling cases failures (64.2% of success cases correct). DeepSeek V4.1 Flash 1214 leaned that way much harder (15.0% of success cases correct) and was the most expensive to serve here, $1.59 per 1,000 cases.
-- The same prompt was used for all chat models without tuning it for any of them, so it may suit Ember 1.1 by chance, and prompt tuning might improve DeepSeek V4.1 Flash and GPT-6 Luna.
+- We first tried the same prompt for Ember, Luna, and DeepSeek and observed that accuracy was low for Luna and DeepSeek because they called almost every case a failure (Luna 10.2% correct on success cases, DeepSeek 15.0%), so we decided to make the failure wording more strict for these two. With the strict prompt, DeepSeek improved a lot, from 57.4% to 80.5% on the binary label and from 44.8% to 71.6% on first failure, close to Qwen. Luna improved only a little, from 54.8% to 59.8% and from 40.6% to 47.5%, and still calls most success cases failures (21.2% correct on success cases versus 98.4% on failure cases). Prompt wording matters a lot for some judges and much less for others.
+- Jev 1.16 was much worse than the other Jev models because it calls success cases failures: 29.8% correct on success cases versus 98.8% on failure cases. raven-1 and Jev 1.13 show the opposite lean, catching nearly all successes and missing more failures.
+- Of the open models, Qwen4-35B-A3B was close to raven-1 on the binary label (81.8% vs 82.7%) at about half its hosted serving cost, but weaker at localizing the first failure (71.6% vs 79.1%). DeepSeek with the strict prompt reached similar accuracy to Qwen (80.5% and 71.6%) but was the most expensive to serve here, $1.64 per 1,000 cases, mainly because it generates many reasoning tokens.
 - One repeat only, so stability across repeats is not measured yet. The runner supports `--repeats` for that follow-up.

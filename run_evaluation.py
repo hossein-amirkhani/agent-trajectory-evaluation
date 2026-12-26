@@ -122,7 +122,9 @@ def chat_payload(case, model, strict=False):
 
 
 def normalize_chat(resp, model=None):
-    content = resp["choices"][0]["message"]["content"]
+    content = resp["choices"][0]["message"]["content"] or ""
+    if not content:
+        raise ValueError("empty chat content")
     start, end = content.find("{"), content.rfind("}")
     ans = json.loads(content[start:end + 1])
     return {"answers": {
@@ -145,7 +147,7 @@ def call(case, model, key, retries=5, strict=False):
             add_surrogate_to_request(req, "custom.openrouter", allowed_hosts=["openrouter.ai"])
         try:
             t0 = time.perf_counter()
-            with urllib.request.urlopen(req, timeout=300) as r:
+            with urllib.request.urlopen(req, timeout=90) as r:
                 resp = json.load(r)
             out = normalize_chat(resp, model) if is_chat else resp
             out["elapsed_s"] = round(time.perf_counter() - t0, 3)  # per-call wall time
@@ -155,11 +157,13 @@ def call(case, model, key, retries=5, strict=False):
                 raise SystemExit(f"HTTP {e.code} on {case['case_id']}: check the API key and credits. Nothing more sent.")
             if attempt == retries - 1:
                 raise
+            print(f"retry {case['case_id']} HTTP {e.code} attempt {attempt + 1}", flush=True)
             time.sleep(5 * 2 ** attempt if e.code == 429 else 2 ** attempt)
-        except (urllib.error.URLError, ValueError, KeyError, IndexError, TypeError):
+        except (urllib.error.URLError, ValueError, KeyError, IndexError, TypeError) as e:
             # network error or unparseable chat JSON: retry
             if attempt == retries - 1:
                 raise
+            print(f"retry {case['case_id']} {type(e).__name__}: {e} attempt {attempt + 1}", flush=True)
             time.sleep(2 ** attempt)
 
 
@@ -302,7 +306,11 @@ def main():
         futs = {ex.submit(call, c, model, key, strict=args.strict_prompt): (model, rep, c) for model, rep, c in remaining}
         for i, fut in enumerate(as_completed(futs), 1):
             model, rep, c = futs[fut]
-            resp = fut.result()
+            try:
+                resp = fut.result()
+            except Exception as e:
+                print(f"FAILED {model} {c['case_id']}: {type(e).__name__}: {e}", flush=True)
+                continue
             resp = {**resp, "raw_model": resp.get("model")}; f.write(json.dumps({"case_id": c["case_id"], "model": model, "repeat": rep, "prompt_variant": variant, **{k: v for k, v in resp.items() if k != "model"}}) + "\n"); f.flush()
             if i % 100 == 0 or i == len(remaining):
                 print(f"  {i}/{len(remaining)}")
