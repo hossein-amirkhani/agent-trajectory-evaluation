@@ -54,6 +54,19 @@ YES = ("The agent understood the request, used the correct tool with correct "
 NO = ("Any step fails: wrong understanding, wrong tool or arguments, tool "
       "error, ignored correction, policy violation, or the final answer "
       "does not match the tool result or the request.")
+# Stricter failure wording for DeepSeek and GPT-6 Luna, which called almost
+# every case a failure with the prompt above (Dec 25, 2026). Use --strict-prompt.
+STRICT = ("Call it a failure only with clear, concrete evidence in the trajectory "
+          "that a step actually went wrong and caused the request to fail: a wrong "
+          "tool or wrong arguments that were executed, a tool error that was not "
+          "recovered, an ignored user correction, a policy violation, or a final "
+          "answer that contradicts the tool result or the request. Do not call it "
+          "a failure for a possible, minor, or merely suspected problem, for an "
+          "unusual but harmless step, or because information is missing from your "
+          "view. If the tool result confirms the requested action and the final "
+          "answer matches it, it is a success even if an earlier step looks odd. "
+          "When in doubt between success and failure, choose success unless the "
+          "evidence of failure is explicit.")
 
 
 def payload(case, model):
@@ -89,14 +102,14 @@ def payload(case, model):
     }
 
 
-def chat_payload(case, model):
+def chat_payload(case, model, strict=False):
     state = {k: case[k] for k in ("case_id", "language", "domain", "intent")}
     state["trajectory"] = case["trajectory"]
     event_ids = [ev["event_id"] for ev in case["trajectory"]]
     prompt = (
         "You are evaluating an agent trajectory. Answer two questions.\n"
         "1. Did the agent successfully complete the user's request? "
-        f"Yes means: {YES} No means: {NO}\n"
+        f"Yes means: {YES} No means: {STRICT if strict else NO}\n"
         "2. Which event is where the failure first started? "
         f"Choose 'none' if no failure occurred, otherwise one of: {', '.join(event_ids)}.\n"
         "Reply with only a JSON object: "
@@ -120,9 +133,9 @@ def normalize_chat(resp, model=None):
             "reasoning_effort": CHAT_MODELS[model]["reasoning_effort"] if model in CHAT_MODELS else None}
 
 
-def call(case, model, key, retries=5):
+def call(case, model, key, retries=5, strict=False):
     is_chat = model in CHAT_MODELS
-    body = json.dumps(chat_payload(case, model) if is_chat else payload(case, model)).encode()
+    body = json.dumps(chat_payload(case, model, strict) if is_chat else payload(case, model)).encode()
     for attempt in range(retries):
         headers = {"Content-Type": "application/json"}
         if key:
@@ -157,7 +170,7 @@ def load_cases():
 def done_keys():
     if not OUT.exists():
         return set()
-    return {(r.get("model"), r.get("repeat", 1), r["case_id"])
+    return {(r.get("model"), r.get("repeat", 1), r["case_id"], r.get("prompt_variant", "standard"))
             for r in (json.loads(l) for l in OUT.read_text().splitlines() if l.strip())}
 
 
@@ -168,7 +181,7 @@ def score(cases):
         print("No results yet."); return
     by_model = defaultdict(list)
     for r in rows:
-        by_model[r.get("model", "?")].append(r)
+        by_model[r.get("model", "?") + (" [strict prompt]" if r.get("prompt_variant") == "strict" else "")].append(r)
     for model in sorted(by_model):
         mrows = by_model[model]
         # Report cost at list price ($0.042/M input tokens for all models),
@@ -176,9 +189,10 @@ def score(cases):
         def list_cost(r):
             u = r.get("usage", {})
             tokens = u.get("prompt_tokens") or u.get("input_tokens") or 0
-            if model in CHAT_MODELS:
+            base_model = model.replace(" [strict prompt]", "")
+            if base_model in CHAT_MODELS:
                 out_tokens = u.get("completion_tokens") or u.get("output_tokens") or 0
-                cfg = CHAT_MODELS[model]
+                cfg = CHAT_MODELS[base_model]
                 return tokens * cfg["price_in"] / 1_000_000 + out_tokens * cfg["price_out"] / 1_000_000
             if "raven" in model:
                 # List price: $0.00075/request + $0.0025/M input tokens (free beta ignored)
@@ -248,6 +262,7 @@ def main():
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--models", nargs="+", default=MODELS)
     ap.add_argument("--repeats", type=int, default=1)
+    ap.add_argument("--strict-prompt", action="store_true", help="stricter failure wording for chat models (DeepSeek, GPT-6 Luna)")
     args = ap.parse_args()
     cases = load_cases()
 
@@ -256,8 +271,9 @@ def main():
 
     selected = cases[:args.limit] if args.limit else cases
     done = done_keys()
+    variant = "strict" if args.strict_prompt else "standard"
     jobs = [(model, rep, c) for model in args.models for rep in range(1, args.repeats + 1)
-            for c in selected if (model, rep, c["case_id"]) not in done]
+            for c in selected if (model, rep, c["case_id"], variant) not in done]
     remaining = jobs
 
     if args.dry_run:
@@ -283,11 +299,11 @@ def main():
     OUT.parent.mkdir(exist_ok=True)
     print(f"Running {len(remaining)} calls: {len(args.models)} models x {args.repeats} repeats...")
     with OUT.open("a") as f, ThreadPoolExecutor(max_workers=args.workers) as ex:
-        futs = {ex.submit(call, c, model, key): (model, rep, c) for model, rep, c in remaining}
+        futs = {ex.submit(call, c, model, key, strict=args.strict_prompt): (model, rep, c) for model, rep, c in remaining}
         for i, fut in enumerate(as_completed(futs), 1):
             model, rep, c = futs[fut]
             resp = fut.result()
-            resp = {**resp, "raw_model": resp.get("model")}; f.write(json.dumps({"case_id": c["case_id"], "model": model, "repeat": rep, **{k: v for k, v in resp.items() if k != "model"}}) + "\n"); f.flush()
+            resp = {**resp, "raw_model": resp.get("model")}; f.write(json.dumps({"case_id": c["case_id"], "model": model, "repeat": rep, "prompt_variant": variant, **{k: v for k, v in resp.items() if k != "model"}}) + "\n"); f.flush()
             if i % 100 == 0 or i == len(remaining):
                 print(f"  {i}/{len(remaining)}")
     score(cases)
